@@ -795,16 +795,7 @@ async function silentLiveRefresh() {
             // Update status badges silently
             if (data.statusInfo) {
                 if (data.statusInfo.settings) applyLoadedSettings(data.statusInfo.settings);
-                setMcuBadge(data.statusInfo.status);
-                const s = (data.statusInfo.status||'').toUpperCase().trim();
-                if (s === 'OFFLINE') setMeterUnknown();
-                else setMeterBadge(data.statusInfo.temp1, data.statusInfo.temp2, data.statusInfo.temp3);
-                if (data.statusInfo.lastTimestamp)
-                    document.getElementById('lastUpdate').textContent =
-                        parseTimestamp(data.statusInfo.lastTimestamp.toString()).toLocaleString();
-                updateTempBox(1,data.statusInfo.temp1); updateTempBox(2,data.statusInfo.temp2); updateTempBox(3,data.statusInfo.temp3);
-                updateTempBox(4,data.statusInfo.temp4);
-                updateTempBox(5,data.statusInfo.temp5); updateTempBox(8,data.statusInfo.temp8);
+                applyStatusInfo(data.statusInfo);
             }
             // Re-render chart with merged data if current view overlaps live edge
             const sd = document.getElementById('startDate').value;
@@ -868,6 +859,7 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('linkToggle').addEventListener('change', updateLinkToggle);
     updateLinkToggle();
     loadTodayData();
+    setInterval(pollDeviceStatus, 60000);
 });
 
 // ─── LOADING UI ──────────────────────────────────────────────────────────────
@@ -926,12 +918,35 @@ function showNextQuote() {
     },800);
 }
 
+// ─── DEVICE STATUS ───────────────────────────────────────────────────────────
+const OFFLINE_AFTER_MS = 5 * 60 * 1000;
+let isMcuOffline = false;
+
+function applyStatusInfo(info) {
+    setMcuBadge(info.status);
+    if (!isMcuOffline) setMeterBadge(info.temp1, info.temp2, info.temp3);
+    document.getElementById('lastUpdate').textContent =
+        info.lastTimestamp ? parseTimestamp(info.lastTimestamp.toString()).toLocaleString() : '--';
+    [1,2,3,4,5,8].forEach(n => updateTempBox(n, info['temp' + n]));
+    if (activeTab === 'kettle') updateKettleStatuses();
+}
+
+// Runs even when auto-refresh is off, so the cards never stay stale
+async function pollDeviceStatus() {
+    try {
+        const data = await (await fetch(SHEET_URL + '?action=getStatus')).json();
+        if (data.statusInfo) applyStatusInfo(data.statusInfo);
+    } catch (e) { /* network hiccup: try again next minute */ }
+}
+
 // ─── STATUS BADGES ───────────────────────────────────────────────────────────
 function setMcuBadge(status) {
     const b=document.getElementById('mcuBadge'), t=document.getElementById('mcuText');
     const s=(status||'').toUpperCase().trim();
     b.className='status-badge '+(s==='ONLINE'?'online':s==='OFFLINE'?'offline':'unknown');
     t.textContent=s||'UNKNOWN';
+    isMcuOffline = s === 'OFFLINE';
+    if (isMcuOffline) setMeterUnknown();
 }
 function setMeterBadge(t1,t2,t3) {
     const b=document.getElementById('meterBadge'), t=document.getElementById('meterText');
@@ -1114,26 +1129,11 @@ async function fetchData(startStr, endStr) {
 
         if (data.statusInfo) {
             if (data.statusInfo.settings) applyLoadedSettings(data.statusInfo.settings);
-            setMcuBadge(data.statusInfo.status);
-            const mcuStatus = (data.statusInfo.status || '').toUpperCase().trim();
-            if (mcuStatus === 'OFFLINE') {
-                setMeterUnknown();
-            } else {
-                setMeterBadge(data.statusInfo.temp1, data.statusInfo.temp2, data.statusInfo.temp3);
-            }
-            if (data.statusInfo.lastTimestamp) {
-                document.getElementById('lastUpdate').textContent = parseTimestamp(data.statusInfo.lastTimestamp.toString()).toLocaleString();
-            }
-            updateTempBox(1, data.statusInfo.temp1);
-            updateTempBox(2, data.statusInfo.temp2);
-            updateTempBox(3, data.statusInfo.temp3);
-            updateTempBox(4, data.statusInfo.temp4);
-            updateTempBox(5, data.statusInfo.temp5);
-            updateTempBox(8, data.statusInfo.temp8);
+            applyStatusInfo(data.statusInfo);
         } else if (allData.length >= 2) {
             const last = allData[allData.length-1];
             const ts = parseTimestamp(last[0]);
-            const mcuOffline = (new Date()-ts)/60000 > 1;
+            const mcuOffline = (new Date()-ts) > OFFLINE_AFTER_MS;
             setMcuBadge(mcuOffline ? 'OFFLINE' : 'ONLINE');
             if (mcuOffline) { setMeterUnknown(); } else { setMeterBadge(last[1],last[2],last[3]); }
             document.getElementById('lastUpdate').textContent = ts.toLocaleString();
@@ -1175,7 +1175,7 @@ async function fetchData(startStr, endStr) {
 // ─── KETTLE STATUS LOGIC ─────────────────────────────────────────────────────
 function getKettleStatus(kettleIndex) {
     // kettleIndex: 1-based (1,2,3) → column index in row is kettleIndex
-    if (!displayData || displayData.length < 2) return '';
+    if (isMcuOffline || !displayData || displayData.length < 2) return '';
     const now = new Date();
     const FIVE_MIN_MS = 5 * 60 * 1000;
 
@@ -1231,7 +1231,7 @@ function updateKettleStatuses() {
 
 function updateTempBox(n, v) {
     const temp=parseFloat(v), box=document.getElementById(`tempBox${n}`), el=document.getElementById(`temp${n}`);
-    if(isNaN(temp)||temp===-999){el.textContent='--°C'; box.style.background='linear-gradient(135deg,#667eea,#764ba2)'; return;}
+    if(isMcuOffline||isNaN(temp)||temp===-999){el.textContent=isMcuOffline?'NA':'--°C'; box.style.background='linear-gradient(135deg,#667eea,#764ba2)'; return;}
     el.textContent=temp.toFixed(2)+'°C';
     if(temp<=30)box.style.background='linear-gradient(135deg,#10b981,#059669)';
     else if(temp<=50)box.style.background='linear-gradient(135deg,#f59e0b,#d97706)';
