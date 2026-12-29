@@ -14,6 +14,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/luxon/3.0.1/luxon.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-adapter-luxon/1.1.0/chartjs-adapter-luxon.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; padding: 20px; }
@@ -165,6 +166,7 @@
         .tab-btn { padding: 14px 30px; border: none; border-radius: 12px; font-size: 1.05em; font-weight: 700; cursor: pointer; transition: all 0.25s; background: rgba(255,255,255,0.25); color: white; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
         .tab-btn:hover { background: rgba(255,255,255,0.38); transform: translateY(-2px); }
         .tab-btn.active { background: white; color: #667eea; box-shadow: 0 6px 18px rgba(0,0,0,0.3); }
+        @keyframes batchSpin { to { transform: rotate(360deg); } }
     </style>
 </head>
 <body>
@@ -286,11 +288,11 @@
             <div class="control-group"><label>End Time</label><input type="time" id="endTime" value="23:59"></div>
         </div>
         <div class="button-group">
-            <button class="btn-primary" onclick="loadDataForRange()">📊 Load Data</button>
-            <button class="btn-secondary active" id="last24Btn"  onclick="setLast24Hours()">Last 24 Hours</button>
-            <button class="btn-secondary" id="last3DaysBtn"      onclick="setLast3Days()">Last 3 Days</button>
-            <button class="btn-secondary" id="thisWeekBtn"       onclick="setThisWeek()">This Week</button>
-            <button class="btn-secondary" id="todayBtn"          onclick="setToday()">Today</button>
+            <button class="btn-primary" onclick="clearSavedBatchNo(); loadDataForRange()">📊 Load Data</button>
+            <button class="btn-secondary active" id="last24Btn"  onclick="clearSavedBatchNo(); setLast24Hours()">Last 24 Hours</button>
+            <button class="btn-secondary" id="last3DaysBtn"      onclick="clearSavedBatchNo(); setLast3Days()">Last 3 Days</button>
+            <button class="btn-secondary" id="thisWeekBtn"       onclick="clearSavedBatchNo(); setThisWeek()">This Week</button>
+            <button class="btn-secondary" id="todayBtn"          onclick="clearSavedBatchNo(); setToday()">Today</button>
         </div>
         <div id="cacheStatusBar" class="cache-status-bar" style="display:none;">
             <span class="cache-dot idle" id="cache3dDot" onclick="retryBgFetch('3d')" style="cursor:pointer;" title="Click to reload 3-day archive"></span><span id="cache3dText" onclick="retryBgFetch('3d')" style="cursor:pointer;" title="Click to reload 3-day archive">3-day cache: idle</span>
@@ -307,7 +309,27 @@
     <div id="errorMessage" class="error" style="display: none;"></div>
 
     <div class="chart-card">
-        <h2 id="chartSectionTitle">📈 Kettle Temperature Trends</h2>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+<h2 id="chartSectionTitle">📈 Kettle Temperature Trends</h2>
+<button type="button" id="gearBtn" class="btn-secondary" title="Graph settings" aria-label="Graph settings" aria-expanded="false" onclick="toggleSettings()" style="font-size:1.3em; padding:6px 12px;">⚙️</button>
+</div>
+<div id="graphSettings" style="display:none; background:#f5f3ff; color:#111; border:1px solid #c4b5fd; border-radius:8px; padding:12px; margin-bottom:12px; flex-wrap:wrap; gap:14px; align-items:center;">
+    <strong>Settings</strong>
+    <label>Stage 1 °C <input type="number" id="stage1Temp" value="85" step="0.5" style="width:75px; padding:5px;" onchange="settingsChanged()"></label>
+    <label>Stage 2 °C (PF only) <input type="number" id="stage2Temp" value="70" step="0.5" style="width:75px; padding:5px;" onchange="settingsChanged()"></label>
+    <label>Room temp °C <input type="number" id="roomTemp" value="35" step="0.5" style="width:75px; padding:5px;" onchange="settingsChanged()"></label>
+    <small>Saved in this browser</small>
+    <div style="flex-basis:100%; border-top:1px solid #c4b5fd; padding-top:10px;">
+        <strong>Prepared By names</strong>
+        <div id="nameList" style="display:flex; flex-wrap:wrap; gap:8px; margin:8px 0;"></div>
+        <input type="text" id="newName" aria-label="New name" placeholder="New name" style="padding:5px;">
+        <button type="button" class="quick-btn" onclick="addName(document.getElementById('newName').value); document.getElementById('newName').value='';">Add name</button>
+    </div>
+</div>
+<div id="batchBar" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:12px;">
+            <label>Batch found <select id="batchPick" onchange="pickBatch()" style="padding:6px; max-width:100%;"></select></label>
+            <span id="batchSpinner" role="status" style="display:none; align-items:center; gap:6px; font-size:0.85em; color:#6d28d9;"><span style="width:14px; height:14px; border:2px solid #c4b5fd; border-top-color:#6d28d9; border-radius:50%; animation:batchSpin 0.8s linear infinite;"></span>Loading previous batches…</span>
+</div>
         <div class="kettle-selection" id="kettleCheckboxRow">
             <label class="kettle-checkbox"><input type="checkbox" id="kettle1Check" checked> Kettle 1 (CH1)</label>
             <label class="kettle-checkbox"><input type="checkbox" id="kettle2Check" checked> Kettle 2 (CH2)</label>
@@ -394,6 +416,7 @@
 
     <div class="report-section" id="reportSection">
         <h2>📋 Report Generation</h2>
+        
         <div class="report-form">
             <div class="form-group">
                 <label>Graph Title</label>
@@ -426,12 +449,7 @@
             <div class="form-group">
                 <label>Prepared By</label>
                 <input type="text" id="preparedBy" placeholder="e.g., Mr. XYZ">
-                <div class="quick-buttons-group">
-                    <button type="button" class="quick-btn" onclick="setPreparedBy('MR. KARLUS SURIN')">MR. KARLUS SURIN</button>
-                    <button type="button" class="quick-btn" onclick="setPreparedBy('MR. ROMAN')">MR. ROMAN</button>
-                    <button type="button" class="quick-btn" onclick="setPreparedBy('MR. DILIP YADAV')">MR. DILIP YADAV</button>
-                    <button type="button" class="quick-btn" onclick="setPreparedBy('MR. DAMODHAR')">MR. DAMODHAR</button>
-                </div>
+                <div class="quick-buttons-group" id="preparedButtons"></div>
             </div>
             <div class="form-group">
                 <label>Batch Quality</label>
@@ -444,7 +462,13 @@
         <div class="comment-section">
             <div class="form-group"><label>Additional Comments (Optional)</label><textarea id="reportComment" placeholder="Add comments..."></textarea></div>
         </div>
-        <button class="btn-primary" onclick="downloadGraph()">📥 Download Graph with Report</button>
+        <div style="display:flex; flex-wrap:wrap; gap:10px;">
+            <button class="btn-primary" id="addPdfBtn" onclick="addToPdf()">➕ Add to PDF</button>
+            <button class="btn-secondary" id="cancelEditBtn" onclick="cancelEdit()" style="display:none;">Cancel edit</button>
+            <button class="btn-primary" id="downloadPdfBtn" onclick="downloadPdf()" disabled>📄 Download PDF (0 pages)</button>
+            <button class="btn-primary" onclick="downloadGraph()">📥 Download this graph as PNG</button>
+        </div>
+        <div id="pdfQueue" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;"></div>
     </div>
 </div>
 
@@ -520,6 +544,9 @@ function switchTab(tab) {
     const outletBatchSec = document.getElementById('outletBatchAnalysisSection');
     if (outletBatchSec) outletBatchSec.style.display               = (tab === 'outlet') ? 'block' : 'none';
 
+    document.getElementById('gearBtn').style.display = (tab === 'kettle') ? '' : 'none';
+    document.getElementById('batchBar').style.display = (tab === 'kettle') ? 'flex' : 'none';
+    if (tab !== 'kettle') document.getElementById('graphSettings').style.display = 'none';
     document.getElementById('chartSectionTitle').textContent =
         (tab === 'kettle') ? '📈 Kettle Temperature Trends' : '📈 Outlet & Cooling Tower Temperature Trends';
 
@@ -647,6 +674,8 @@ function formatForAPI(d) {
 
 // Merge new rows into the master cache, dedup by timestamp string, keep sorted.
 function mergeToCacheRows(newRows) {
+    clearTimeout(reframeTimer);
+    reframeTimer = setTimeout(fillBatchList, 400);
     if (!newRows || !newRows.length) return;
     const existing = new Set(cachedData.filter(r => r && r[0]).map(r => r[0].toString().trim()));
     let added = 0;
@@ -697,6 +726,7 @@ function cacheCovers(startDT, endDT) {
 async function runBgQueue() {
     if (bgFetchRunning || bgFetchQueue.length === 0) return;
     bgFetchRunning = true;
+    batchSpinner(true);
     while (bgFetchQueue.length > 0) {
         const job = bgFetchQueue.shift();
         let success = false;
@@ -719,12 +749,15 @@ async function runBgQueue() {
                 if (!data.error && data.values && data.values.length > 1) {
                     if (!cachedHeader) cachedHeader = data.values[0];
                     mergeToCacheRows(data.values.slice(1));
+                    fillBatchList();
                     setCacheStatus(job.which, 'done', `${job.label} cache: ready ✓`);
                     success = true;
 
                     // If 3d just succeeded, queue 7d sequentially after a 4-second breather
                     if (job.which === '3d') {
+                        sevenDayPending = true;
                         setTimeout(() => {
+                            sevenDayPending = false;
                             const now7 = new Date();
                             const e7   = formatForAPI(now7);
                             const t7   = new Date(now7.getTime() - 7 * 86400000);
@@ -751,6 +784,7 @@ async function runBgQueue() {
         if (bgFetchQueue.length > 0) await new Promise(r => setTimeout(r, 2000));
     }
     bgFetchRunning = false;
+    batchSpinner(sevenDayPending);
 }
 
 function enqueueBgFetch(startStr, endStr, which, label) {
@@ -1162,6 +1196,7 @@ async function fetchData(startStr, endStr) {
         hideLoading();
 
         // ── After first successful fetch, kick off background prefetch once ───
+        if (!bgPrefetchStarted) batchSpinner(true);
         setTimeout(() => startBgPrefetch(), 4500);
     } catch(err) {
         if (err.name === 'AbortError') {
@@ -2651,8 +2686,8 @@ function handleGraphTitleClickPF2() {
 }
 
 // ─── DOWNLOAD ────────────────────────────────────────────────────────────────
-function downloadGraph(){
-  try {
+function buildReport(){
+  
     const gt=document.getElementById('graphTitle').value||'RESIN PLANT KETTLE TEMPERATURE MONITORING';
     const kn=document.getElementById('kettleNo').value||'--';
     const rt=document.getElementById('resinType').value, ro=document.getElementById('resinOthers').value;
@@ -2663,7 +2698,7 @@ function downloadGraph(){
     const cc=document.getElementById('tempChart'), tc=document.createElement('canvas'), ctx=tc.getContext('2d');
     // ── compute layout in a dry-run pass to get true chartOffsetY ──
     {
-        let _y=75, _rH=35, _td=6;
+        let _y=55, _rH=35, _td=6;
         _y += _rH * (_td + 1); // header row + 6 data rows
         if(rc){ _y+=25; _y+=Math.ceil(rc.length/80)*20+40; }
         var chartOffsetY_calc = _y + 20;
@@ -2677,9 +2712,8 @@ function downloadGraph(){
     tc.width=cc.width; tc.height=chartOffsetY_calc+cc.height+durExtra+60;
     ctx.fillStyle='white'; ctx.fillRect(0,0,tc.width,tc.height);
     ctx.fillStyle='black'; ctx.font='bold 32px Arial'; ctx.textAlign='center'; ctx.fillText(gt,tc.width/2,35);
-    ctx.font='16px Arial'; ctx.fillStyle='#555'; ctx.fillText('MS1208-M1 RS-485 Modbus · ESP8266 · CPIL Chennai',tc.width/2,58);
     const td=[{label:'Kettle No',value:kn},{label:'Date of Report',value:new Date().toLocaleDateString()},{label:'Resin',value:fr},{label:'Batch No',value:bn},{label:'Prepared By',value:pb},{label:'Batch Quality',value:fq}];
-    let y=75; const rH=35,tW=tc.width-100,tX=50,lW=tW*0.4;
+    let y=55; const rH=35,tW=tc.width-100,tX=50,lW=tW*0.4;
     ctx.fillStyle='#f2f2f2'; ctx.fillRect(tX,y,tW,rH); ctx.strokeStyle='#ddd'; ctx.lineWidth=1; ctx.strokeRect(tX,y,tW,rH);
     ctx.fillStyle='black'; ctx.font='bold 18px Arial'; ctx.textAlign='left'; ctx.fillText('Parameter',tX+10,y+24); ctx.fillText('Value',tX+lW+10,y+24);
     ctx.beginPath(); ctx.moveTo(tX+lW,y); ctx.lineTo(tX+lW,y+rH*(td.length+1)); ctx.stroke(); y+=rH;
@@ -2787,10 +2821,16 @@ function downloadGraph(){
         }
     }
 
+    return { canvas: tc, name: `Temp_Report_K${kn}_${fr}_B${bn}`, label: `K${kn} ${fr} · Batch ${bn}` };
+}
+
+function downloadGraph(){
+    try {
+    const { canvas: tc, name } = buildReport();
     // Use a Blob + object URL (with the anchor attached to the DOM) instead of a bare
     // data-URI click — many mobile browsers/WebViews silently ignore a detached <a>
     // download click, especially for large data URIs, which is why the PNG wasn't saving.
-    const filename = `Temp_Report_K${kn}_${fr}_B${bn}.png`;
+    const filename = name + '.png';
     if (tc.toBlob) {
         tc.toBlob(function(blob){
             if (!blob) { fallbackDataUriDownload(tc, filename); return; }
@@ -2808,10 +2848,350 @@ function downloadGraph(){
         fallbackDataUriDownload(tc, filename);
     }
   } catch (err) {
-    console.error('downloadGraph error:', err);
-    showToast('Download failed: ' + err.message);
-  }
+        console.error('downloadGraph error:', err);
+        showToast('Download failed: ' + err.message);
+    }
 }
+
+// ─── GRAPH SETTINGS (cookie) ─────────────────────────────────────────────────
+function toggleSettings() {
+    const p = document.getElementById('graphSettings'), open = p.style.display === 'none';
+    p.style.display = open ? 'flex' : 'none';
+    document.getElementById('gearBtn').setAttribute('aria-expanded', open);
+}
+function saveSettings() {
+    const v = { s1: document.getElementById('stage1Temp').value, s2: document.getElementById('stage2Temp').value, room: document.getElementById('roomTemp').value };
+    document.cookie = 'kettleCfg=' + encodeURIComponent(JSON.stringify(v)) + '; max-age=31536000; path=/; SameSite=Lax';
+}
+function loadSettings() {
+    const c = document.cookie.split('; ').find(x => x.startsWith('kettleCfg='));
+    if (!c) return;
+    try {
+        const v = JSON.parse(decodeURIComponent(c.slice(10)));
+        if (v.s1) document.getElementById('stage1Temp').value = v.s1;
+        if (v.s2) document.getElementById('stage2Temp').value = v.s2;
+        if (v.room) document.getElementById('roomTemp').value = v.room;
+    } catch (e) { console.warn('Bad settings cookie', e); }
+}
+function settingsChanged() {
+    // empty box goes back to the default
+    const a = document.getElementById('stage1Temp'), b = document.getElementById('stage2Temp');
+    if (!a.value) a.value = 85;
+    if (!b.value) b.value = 70;
+    const r = document.getElementById('roomTemp');
+    if (!r.value) r.value = 35;
+    saveSettings();
+    fillBatchList();
+    if (document.getElementById('batchPick').value !== '') pickBatch();
+}
+document.addEventListener('DOMContentLoaded', loadSettings);
+
+// ─── PREPARED BY NAMES (cookie) ──────────────────────────────────────────────
+let preparedNames = ['MR. KARLUS SURIN', 'MR. ROMAN', 'MR. DILIP YADAV', 'MR. DAMODHAR'];
+function saveNames() {
+    document.cookie = 'preparedNames=' + encodeURIComponent(JSON.stringify(preparedNames)) + '; max-age=31536000; path=/; SameSite=Lax';
+    renderNames();
+}
+function hasName(n, skip) {
+    return preparedNames.some((x, i) => i !== skip && x.toLowerCase() === n.toLowerCase());
+}
+function addName(n) {
+    n = n.trim();
+    if (!n || hasName(n)) return;
+    preparedNames.push(n);
+    saveNames();
+}
+function renderNames() {
+    const quick = document.getElementById('preparedButtons'), list = document.getElementById('nameList');
+    quick.innerHTML = ''; list.innerHTML = '';
+    preparedNames.forEach((n, i) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'quick-btn'; b.textContent = n; b.onclick = () => setPreparedBy(n);
+        quick.appendChild(b);
+        const row = document.createElement('span'), input = document.createElement('input'), del = document.createElement('button');
+        input.value = n; input.style.padding = '5px'; input.setAttribute('aria-label', 'Edit ' + n);
+        input.onchange = () => {
+            const v = input.value.trim();
+            if (v && !hasName(v, i)) { preparedNames[i] = v; saveNames(); } else input.value = n;
+        };
+        del.type = 'button'; del.className = 'quick-btn'; del.textContent = '🗑'; del.title = 'Delete ' + n;
+        del.onclick = () => { preparedNames.splice(i, 1); saveNames(); };
+        row.append(input, del); list.appendChild(row);
+    });
+}
+document.addEventListener('DOMContentLoaded', () => {
+    const c = document.cookie.split('; ').find(x => x.startsWith('preparedNames='));
+    if (c) try { preparedNames = JSON.parse(decodeURIComponent(c.slice(14))); } catch (e) { console.warn('Bad names cookie', e); }
+    renderNames();
+    document.getElementById('preparedBy').addEventListener('change', e => addName(e.target.value));
+    document.getElementById('batchNo').addEventListener('input', () => { batchNoSaved = false; });
+    ['startDate', 'startTime', 'endDate', 'endTime'].forEach(id => document.getElementById(id).addEventListener('change', clearSavedBatchNo));
+});
+
+// ─── MULTI-PAGE PDF ──────────────────────────────────────────────────────────
+let pdfPages = [];
+let editIndex = -1;
+let batchNoSaved = false;   // the number in the box already belongs to a draft page
+const REPORT_FIELDS = ['graphTitle', 'kettleNo', 'resinType', 'resinOthers', 'batchNo', 'preparedBy', 'batchQuality', 'qualityOthers', 'reportComment'];
+function clearSavedBatchNo() {
+    if (!batchNoSaved) return;
+    document.getElementById('batchNo').value = '';
+    batchNoSaved = false;
+}
+// Everything needed to bring a draft page back onto the screen
+function snapshot() {
+    const view = getViewWindow();
+    return {
+        fields: REPORT_FIELDS.map(id => document.getElementById(id).value),
+        kettles: [1, 2, 3].map(k => document.getElementById(`kettle${k}Check`).checked),
+        from: view.startDT, to: view.endDT,
+        count: activeMeasurementsCount,
+        marks: cloneMeasurements(measurements),
+        points: cloneHighlightedPoints(highlightedPoints),
+        batch: document.getElementById('batchPick').value
+    };
+}
+function addToPdf() {
+    if (!chart) { showToast('Load data first'); return; }
+    if (!document.getElementById('batchNo').value.trim()) { showToast('Enter the Batch No. first'); return; }
+    addName(document.getElementById('preparedBy').value);
+    const r = buildReport();
+    const page = { img: r.canvas.toDataURL('image/jpeg', 0.92), w: r.canvas.width, h: r.canvas.height, label: r.label, state: snapshot() };
+    const n = editIndex >= 0 ? editIndex + 1 : pdfPages.length + 1;
+    const word = editIndex >= 0 ? 'Updated' : 'Added';
+    if (editIndex >= 0) pdfPages[editIndex] = page; else pdfPages.push(page);
+    editIndex = -1;
+    batchNoSaved = true;
+    renderPdfQueue();
+    showToast(`${word} page ${n}: ${r.label}`);
+}
+function editPdfPage(i) {
+    const st = pdfPages[i].state;
+    REPORT_FIELDS.forEach((id, k) => { document.getElementById(id).value = st.fields[k]; });
+    toggleOthersInput();
+    st.kettles.forEach((on, k) => { document.getElementById(`kettle${k + 1}Check`).checked = on; });
+    document.getElementById('batchPick').value = st.batch;
+    tintBatchPick();
+    applyViewWindow(st.from, st.to, false);
+    activeMeasurementsCount = st.count;
+    currentMeasurement = 1;
+    measurements = cloneMeasurements(st.marks);
+    highlightedPoints = cloneHighlightedPoints(st.points);
+    renderMeasurementUI();
+    renderChart();
+    measurements.slice(0, st.count).forEach((m, k) => {
+        if (!m.start || !m.end) return;
+        const mins = Math.round(Math.abs(m.end - m.start) / 60000), h = Math.floor(mins / 60);
+        updateMeasurementCardText(k + 1, m.start, m.end, h ? `${h}h ${mins % 60}m` : `${mins}m`);
+    });
+    drawMeasurementOverlay();
+    editIndex = i;
+    batchNoSaved = false;
+    renderPdfQueue();
+    document.getElementById('reportSection').scrollIntoView({ behavior: 'smooth' });
+}
+function cancelEdit() {
+    editIndex = -1;
+    batchNoSaved = true;
+    clearSavedBatchNo();
+    renderPdfQueue();
+}
+function removePdfPage(i) {
+    if (i === editIndex) cancelEdit();
+    else if (i < editIndex) editIndex--;
+    pdfPages.splice(i, 1);
+    renderPdfQueue();
+}
+function renderPdfQueue() {
+    const box = document.getElementById('pdfQueue');
+    box.innerHTML = '';
+    pdfPages.forEach((p, i) => {
+        const d = document.createElement('div');
+        d.style.cssText = 'border:1px solid #cbd5e1; border-radius:6px; padding:6px; width:180px; background:white; color:#111; font-size:0.8em;';
+        if (i === editIndex) d.style.border = '3px solid #6d28d9';
+        const img = document.createElement('img'); img.src = p.img; img.alt = p.label; img.style.width = '100%';
+        const t = document.createElement('div'); t.textContent = `${i + 1}. ${p.label}`;
+        const mk = (text, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'quick-btn'; b.textContent = text; b.onclick = fn; return b; };
+        d.append(img, t, mk('Edit', () => editPdfPage(i)), ' ', mk('Remove', () => removePdfPage(i)));
+        box.appendChild(d);
+    });
+    const btn = document.getElementById('downloadPdfBtn');
+    btn.disabled = !pdfPages.length;
+    btn.textContent = `📄 Download PDF (${pdfPages.length} page${pdfPages.length === 1 ? '' : 's'})`;
+    document.getElementById('addPdfBtn').textContent = editIndex >= 0 ? `💾 Update page ${editIndex + 1}` : '➕ Add to PDF';
+    document.getElementById('cancelEditBtn').style.display = editIndex >= 0 ? '' : 'none';
+}
+function downloadPdf() {
+    if (!pdfPages.length) return;
+    if (!window.jspdf) { showToast('PDF library not loaded. Check internet and reload.'); return; }
+    const pdf = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    pdfPages.forEach((p, i) => {
+        if (i) pdf.addPage('a4', 'landscape');
+        const k = Math.min(281 / p.w, 194 / p.h);
+        pdf.addImage(p.img, 'JPEG', (297 - p.w * k) / 2, 8, p.w * k, p.h * k);
+    });
+    pdf.save(`Resin_Kettle_Temp_Graphs_${toDateStr(new Date())}.pdf`);
+}
+window.addEventListener('beforeunload', e => { if (pdfPages.length) { e.preventDefault(); e.returnValue = ''; } });
+
+// ─── BATCH FINDER (all kettles, independent of the report form) ──────────────
+let foundBatches = [];
+let reframeTimer = null;
+let sevenDayPending = false;
+function batchSpinner(on) {
+    document.getElementById('batchSpinner').style.display = on ? 'inline-flex' : 'none';
+}
+
+function hotSpans(pts, limit) {
+    const out = []; let cur = null;
+    for (const p of pts) {
+        if (p.v < limit) continue;
+        if (cur && p.t - cur.end <= 15 * 60000) cur.end = p.t;
+        else { cur = { start: p.t, end: p.t }; out.push(cur); }
+    }
+    return out.filter(x => x.end - x.start >= 15 * 60000);
+}
+function findBatches(pts, t1, t2) {
+    const high = hotSpans(pts, t1);
+    const low = t2 ? hotSpans(pts, t2) : [];
+    return high.map((h, i) => {
+        const next = high[i + 1] ? high[i + 1].start : Infinity;
+        const second = low.find(l => l.start > h.end && l.start < next && l.start - h.end < 6 * 3600000 &&
+                                     !(next >= l.start && next <= l.end));
+        return { phases: second ? [h, second] : [h] };
+    });
+}
+function hasStartDip(pts, start) {
+    const before = pts.filter(p => p.t < start && start - p.t <= 3 * 3600000);
+    if (!before.length) return false;
+    const low = before.reduce((a, b) => b.v < a.v ? b : a);
+    const top = Math.max(...before.filter(p => p.t < low.t && low.t - p.t <= 30 * 60000).map(p => p.v));
+    // top <= 34 rules out the drop seen when the previous batch is discharged
+    return top <= 34 && top - low.v >= 4 && before.some(p => p.t > low.t && p.t - low.t <= 30 * 60000 && p.v >= low.v + 8);
+}
+function kettlePoints(col) {
+    const rows = cachedData.length ? cachedData : displayData;
+    return rows.map(r => ({ t: parseTimestamp(r[0].toString()).getTime(), v: parseFloat(r[col]) }))
+               .filter(p => p.v > 0).sort((a, b) => a.t - b.t);
+}
+// Batch start = temperature leaves room temperature; end = settles back to it (max 12 h)
+function batchLimits(pts, b, room) {
+    const MIN = 60000, first = b.phases[0].start, last = b.phases[b.phases.length - 1].end;
+    let i = pts.findIndex(p => p.t >= first);
+    for (let low = i, k = i - 1; k >= 0 && pts[low].t - pts[k].t <= 6 * 60 * MIN && pts[k + 1].t - pts[k].t <= 60 * MIN; k--) {
+        if (pts[low].v <= room + 10 && pts[k].v > pts[low].v + 1) break;   // previous batch's cool-down
+        if (pts[k].v < pts[low].v - 0.3) low = k;
+        i = low;
+        if (pts[low].v <= room && pts[low].t - pts[k].t >= 10 * MIN) break;   // flat for 10 min
+    }
+    if (b.type === 'UMF') {                                          // include the endothermic dip
+        const prior = pts.slice(0, i + 1).filter(p => pts[i].t - p.t <= 30 * MIN);
+        const top = Math.max(...prior.map(p => p.v));
+        i = pts.indexOf(prior.filter(p => p.v >= top - 0.3).pop());
+    }
+    const from = pts[i].t, cap = from + 12 * 60 * MIN;
+    let j = pts.findIndex(p => p.t >= last), low = pts[j].v, ahead = j, settled = false;
+    while (j < pts.length - 1) {
+        if (pts[j].v <= room) {
+            while (ahead < pts.length - 1 && pts[ahead].t - pts[j].t < 30 * MIN) ahead++;
+            if (pts[ahead].t - pts[j].t >= 30 * MIN && pts[j].v - pts[ahead].v < 0.7) { settled = true; break; }
+        }
+        const n = pts[j + 1];
+        if (n.t > cap || n.v > low + 3 || n.t - pts[j].t > 60 * MIN) { settled = true; break; }
+        low = Math.min(low, n.v);
+        j++;
+    }
+    return { from, to: pts[j].t, running: !settled && pts[j].v > room };
+}
+const KETTLE_TEXT = { 1: '#dc2626', 2: '#2563eb', 3: '#047857' };   // red, blue, green
+function tintBatchPick() {
+    const sel = document.getElementById('batchPick'), b = foundBatches[sel.value];
+    sel.style.color = sel.value !== '' && b ? KETTLE_TEXT[b.kettle] : '';
+    if (sel.options[0]) sel.options[0].style.color = '#111';
+}
+function fillBatchList() {
+    if (activeTab !== 'kettle') return;
+    const sel = document.getElementById('batchPick');
+    const prev = foundBatches[sel.value];
+    const s1 = Number(document.getElementById('stage1Temp').value);
+    const s2 = Number(document.getElementById('stage2Temp').value);
+    foundBatches = [];
+    [1, 2, 3].forEach(k => {
+        const pts = kettlePoints(k);
+        findBatches(pts, s1, s2).forEach(b => {
+            b.kettle = k;
+            // Kettles 1 and 2 run PF; on kettle 3 the curve shape decides
+            b.type = (k !== 3 || b.phases.length > 1) ? 'PF' : hasStartDip(pts, b.phases[0].start) ? 'UMF' : 'MF';
+            Object.assign(b, batchLimits(pts, b, Number(document.getElementById('roomTemp').value)));
+            foundBatches.push(b);
+        });
+    });
+    foundBatches.sort((a, b) => a.from - b.from);
+    const day = t => new Date(t).toLocaleDateString('en-GB');
+    const time = t => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    sel.innerHTML = '';
+    sel.add(new Option(foundBatches.length ? 'Select a batch' : 'No batch found', ''));
+    foundBatches.forEach((b, i) => {
+        const end = b.running ? 'running' : day(b.from) === day(b.to) ? time(b.to) : `${day(b.to)} ${time(b.to)}`;
+        sel.add(new Option(`${day(b.from)} ${time(b.from)} – ${end} · Kettle ${b.kettle} (${b.type})`, i));
+        sel.options[sel.options.length - 1].style.color = KETTLE_TEXT[b.kettle];
+    });
+    const i = prev ? foundBatches.findIndex(b => b.kettle === prev.kettle && Math.abs(b.phases[0].start - prev.phases[0].start) < 15 * 60000) : -1;
+    if (i >= 0) sel.value = String(i);
+    tintBatchPick();
+}
+function applyBatch(b) {
+    activeMeasurementsCount = b ? b.phases.length : 1;
+    currentMeasurement = 1;
+    livePreviewTime = null;
+    measurements = defaultMeasurements();
+    highlightedPoints = defaultHighlightedPoints();
+    if (b) b.phases.forEach((p, i) => {
+        measurements[i].start = new Date(p.start);
+        measurements[i].end = new Date(p.end);
+        highlightedPoints[`m${i + 1}`] = [{ timestamp: measurements[i].start }, { timestamp: measurements[i].end }];
+    });
+    renderMeasurementUI();
+    renderChart();
+    if (b) b.phases.forEach((p, i) => {
+        const mins = Math.round((p.end - p.start) / 60000), h = Math.floor(mins / 60);
+        updateMeasurementCardText(i + 1, measurements[i].start, measurements[i].end, h ? `${h}h ${mins % 60}m` : `${mins}m`);
+    });
+    drawMeasurementOverlay();
+}
+function frameBatch(b) {
+    const n = String(b.kettle);
+    [1, 2, 3].forEach(k => { document.getElementById(`kettle${k}Check`).checked = String(k) === n; });
+    applyViewWindow(new Date(b.from - 5 * 60000), new Date(b.to + 5 * 60000), false);
+}
+function clearBatchLines() {
+    document.getElementById('batchPick').style.color = '';
+    document.getElementById('batchPick').value = '';
+    applyBatch();
+}
+// Lines are drawn only when the operator picks a batch
+function pickBatch() {
+    const v = document.getElementById('batchPick').value;
+    const b = foundBatches[v];
+    if (v === '' || !b) { clearBatchLines(); return; }
+    clearSavedBatchNo();
+    frameBatch(b);
+    applyBatch(b);
+    tintBatchPick();
+    // one-way: fill the report form to match the picked batch
+    document.getElementById('kettleNo').value = String(b.kettle);
+    document.getElementById('resinType').value = b.type;
+    document.getElementById('graphTitle').value = `CPIL - 03 / ${b.type}`;
+    toggleOthersInput();
+}
+document.addEventListener('DOMContentLoaded', () => {
+    handleKettleNoChange();
+    [1, 2, 3].forEach(k => {
+        const box = document.getElementById(`kettle${k}Check`);
+        box.checked = true;
+        box.addEventListener('change', clearBatchLines);
+    });
+});
 
 function fallbackDataUriDownload(tc, filename) {
     const a = document.createElement('a');
