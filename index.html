@@ -167,6 +167,13 @@
         .tab-btn:hover { background: rgba(255,255,255,0.38); transform: translateY(-2px); }
         .tab-btn.active { background: white; color: #667eea; box-shadow: 0 6px 18px rgba(0,0,0,0.3); }
         @keyframes batchSpin { to { transform: rotate(360deg); } }
+        /* kettle buttons match their graph lines */
+    #kettleCheckboxRow label:nth-child(1) { color:#dc2626; background:#fee2e2; border:2px solid #dc2626; font-weight:600; accent-color:#dc2626; }
+    #kettle1Check { accent-color:#dc2626; }
+    #kettleCheckboxRow label:nth-child(2) { color:#2563eb; background:#dbeafe; border:2px solid #2563eb; font-weight:600; accent-color:#2563eb; }
+    #kettle2Check { accent-color:#2563eb; }
+    #kettleCheckboxRow label:nth-child(3) { color:#047857; background:#d1fae5; border:2px solid #047857; font-weight:600; accent-color:#047857; }
+    #kettle3Check { accent-color:#047857; }
     </style>
 </head>
 <body>
@@ -319,6 +326,11 @@
     <label>Stage 2 °C (PF only) <input type="number" id="stage2Temp" value="70" step="0.5" style="width:75px; padding:5px;" onchange="settingsChanged()"></label>
     <label>Room temp °C <input type="number" id="roomTemp" value="35" step="0.5" style="width:75px; padding:5px;" onchange="settingsChanged()"></label>
     <small>Saved in this browser</small>
+    <div style="flex-basis:100%; display:flex; flex-wrap:wrap; gap:14px; align-items:center;">
+        <strong>Batch length</strong>
+        <label><input type="radio" name="lenMode" id="lenCut" checked onchange="settingsChanged()"> Cut after cooling to <input type="number" id="cutTemp" value="40" step="0.5" style="width:70px; padding:5px;" onchange="settingsChanged()"> °C</label>
+        <label><input type="radio" name="lenMode" id="lenFixed" onchange="settingsChanged()"> Fixed duration <select id="lenHours" style="padding:5px;" onchange="settingsChanged()"><option value="6">6 hours</option><option value="7">7 hours</option><option value="8" selected>8 hours</option><option value="9">9 hours</option><option value="10">10 hours</option><option value="11">11 hours</option><option value="12">12 hours</option></select></label>
+    </div>
     <div style="flex-basis:100%; border-top:1px solid #c4b5fd; padding-top:10px;">
         <strong>Prepared By names</strong>
         <div id="nameList" style="display:flex; flex-wrap:wrap; gap:8px; margin:8px 0;"></div>
@@ -2860,7 +2872,8 @@ function toggleSettings() {
     document.getElementById('gearBtn').setAttribute('aria-expanded', open);
 }
 function saveSettings() {
-    const v = { s1: document.getElementById('stage1Temp').value, s2: document.getElementById('stage2Temp').value, room: document.getElementById('roomTemp').value };
+    const v = { s1: document.getElementById('stage1Temp').value, s2: document.getElementById('stage2Temp').value, room: document.getElementById('roomTemp').value,
+                fixed: document.getElementById('lenFixed').checked, cut: document.getElementById('cutTemp').value, hours: document.getElementById('lenHours').value };
     document.cookie = 'kettleCfg=' + encodeURIComponent(JSON.stringify(v)) + '; max-age=31536000; path=/; SameSite=Lax';
 }
 function loadSettings() {
@@ -2871,6 +2884,9 @@ function loadSettings() {
         if (v.s1) document.getElementById('stage1Temp').value = v.s1;
         if (v.s2) document.getElementById('stage2Temp').value = v.s2;
         if (v.room) document.getElementById('roomTemp').value = v.room;
+        if (v.cut) document.getElementById('cutTemp').value = v.cut;
+        if (v.hours) document.getElementById('lenHours').value = v.hours;
+        if (v.fixed) document.getElementById('lenFixed').checked = true;
     } catch (e) { console.warn('Bad settings cookie', e); }
 }
 function settingsChanged() {
@@ -2880,6 +2896,8 @@ function settingsChanged() {
     if (!b.value) b.value = 70;
     const r = document.getElementById('roomTemp');
     if (!r.value) r.value = 35;
+    const c = document.getElementById('cutTemp');
+    if (!c.value) c.value = 40;
     saveSettings();
     fillBatchList();
     if (document.getElementById('batchPick').value !== '') pickBatch();
@@ -3044,10 +3062,13 @@ function batchSpinner(on) {
 
 function hotSpans(pts, limit) {
     const out = []; let cur = null;
+    let dip = Infinity;   // lowest reading since the last one at or above the limit
     for (const p of pts) {
-        if (p.v < limit) continue;
-        if (cur && p.t - cur.end <= 15 * 60000) cur.end = p.t;
+        if (p.v < limit) { dip = Math.min(dip, p.v); continue; }
+        const gap = cur ? p.t - cur.end : Infinity;
+        if (gap <= 15 * 60000 || (gap <= 60 * 60000 && dip >= limit - 2)) cur.end = p.t;
         else { cur = { start: p.t, end: p.t }; out.push(cur); }
+        dip = Infinity;
     }
     return out.filter(x => x.end - x.start >= 15 * 60000);
 }
@@ -3091,7 +3112,14 @@ function batchLimits(pts, b, room) {
     }
     const from = pts[i].t, cap = from + 12 * 60 * MIN;
     let j = pts.findIndex(p => p.t >= last), low = pts[j].v, ahead = j, settled = false;
+    if (document.getElementById('lenFixed').checked) {
+        const end = Math.max(from + Number(document.getElementById('lenHours').value) * 60 * MIN, last + 15 * MIN);
+        while (j < pts.length - 1 && pts[j + 1].t <= end) j++;
+        return { from, to: pts[j].t, running: j === pts.length - 1 && end - pts[j].t > 10 * MIN && pts[j].v > room };
+    }
+    const cut = Number(document.getElementById('cutTemp').value);
     while (j < pts.length - 1) {
+        if (pts[j].v <= cut) { settled = true; break; }
         if (pts[j].v <= room) {
             while (ahead < pts.length - 1 && pts[ahead].t - pts[j].t < 30 * MIN) ahead++;
             if (pts[ahead].t - pts[j].t >= 30 * MIN && pts[j].v - pts[ahead].v < 0.7) { settled = true; break; }
@@ -3101,7 +3129,7 @@ function batchLimits(pts, b, room) {
         low = Math.min(low, n.v);
         j++;
     }
-    return { from, to: pts[j].t, running: !settled && pts[j].v > room };
+    return { from, to: pts[j].t, running: !settled && pts[j].v > Math.max(cut, room) };
 }
 const KETTLE_TEXT = { 1: '#dc2626', 2: '#2563eb', 3: '#047857' };   // red, blue, green
 function tintBatchPick() {
